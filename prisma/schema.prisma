@@ -1,0 +1,139 @@
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+}
+
+enum WorkflowStatus {
+  ACTIVE
+  INACTIVE
+  DRAFT
+  ERROR
+}
+
+enum TriggerType {
+  WEBHOOK
+  FORM
+  CRON
+}
+
+enum ActionType {
+  SEND_EMAIL
+  UPDATE_DB
+  CALL_API
+  SEND_NOTIFICATION
+  AI_DECISION
+}
+
+enum ExecutionStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+  WARNING
+}
+
+model User {
+  id                String       @id @default(cuid())
+  email             String       @unique
+  name              String
+  passwordHash      String
+  role              Role         @default(MEMBER)
+  subscriptionTier  String       @default("free")
+  avatarUrl         String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+  workflows         Workflow[]
+  integrations      Integration[]
+
+  @@map("users")
+}
+
+model Workflow {
+  id          String          @id @default(cuid())
+  name        String
+  description String?
+  status      WorkflowStatus  @default(DRAFT)
+  steps       Json            // Array of WorkflowStep objects
+  tags        String[]        @default([])
+  version     String          @default("1.0.0")
+  ownerId     String
+  owner       User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  trigger     Trigger?
+  actions     Action[]
+  executions  ExecutionLog[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@map("workflows")
+}
+
+model Trigger {
+  id          String       @id @default(cuid())
+  type        TriggerType
+  config      Json         // { cronExpr?, webhookSecret?, formId? }
+  webhookPath String?      @unique
+  workflowId  String       @unique
+  workflow    Workflow     @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("triggers")
+}
+
+model Action {
+  id          String      @id @default(cuid())
+  type        ActionType
+  name        String
+  description String?
+  config      Json        // Action-specific configuration
+  order       Int
+  workflowId  String
+  workflow    Workflow    @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@map("actions")
+}
+
+model ExecutionLog {
+  id          String          @id @default(cuid())
+  workflowId  String
+  workflow    Workflow        @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  status      ExecutionStatus @default(PENDING)
+  startedAt   DateTime        @default(now())
+  completedAt DateTime?
+  durationMs  Int?
+  inputData   Json?
+  outputData  Json?
+  stepTrace   Json            @default("[]")  // Array of StepResult
+  errorMessage String?
+  triggeredBy String          @default("webhook")
+
+  @@map("execution_logs")
+}
+
+model Integration {
+  id              String   @id @default(cuid())
+  serviceName     String
+  displayName     String
+  encryptedCreds  String   // AES-256-GCM encrypted JSON
+  isActive        Boolean  @default(true)
+  lastSyncedAt    DateTime?
+  ownerId         String
+  owner           User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([ownerId, serviceName])
+  @@map("integrations")
+}
